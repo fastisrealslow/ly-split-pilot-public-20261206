@@ -1,0 +1,54 @@
+name: Private media replay
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: private-media-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 235
+    steps:
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Run and hand off privately
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PILOT_TOKEN }}
+          PILOT_TARGET: ${{ secrets.PILOT_TARGET }}
+          PILOT_REF: ${{ secrets.PILOT_REF }}
+        run: |
+          set -u
+          umask 077
+          scratch=$(mktemp -d)
+          trap 'rm -rf -- "$scratch"' EXIT
+          handoff() {
+            test -n "$GH_TOKEN" || return
+            [[ "$PILOT_TARGET" =~ ^[a-zA-Z0-9-]+/ly-split-pilot-private-[0-9]+$ ]] || return 1
+            [[ "$PILOT_REF" =~ ^[0-9a-f]{40}$ ]] || return 1
+            test "$(gh api "repos/$PILOT_TARGET" --jq .private)" = true || return 1
+            gh release download story-input-20261206 --repo "$PILOT_TARGET" --dir "$scratch" --pattern 'replay-input.tar.gz' || return
+            tar -xzf "$scratch/replay-input.tar.gz" -C "$scratch" || return
+            mkdir "$scratch/result" || return
+            status=0
+            env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 \
+              GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+              bash "$scratch/input/replay.sh" "$scratch/result" >"$scratch/result/diagnostic.log" 2>&1 || status=$?
+            if [ "$status" -ne 0 ]; then
+              rm -f -- "$scratch/result/field-story.mp4" "$scratch/result/manifest.json"
+            fi
+            tag="story-pilot-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            gh release create "$tag" --prerelease --repo "$PILOT_TARGET" --target "$PILOT_REF" \
+              --title 'Private media replay' --notes 'Test only' "$scratch/result/"* || return
+            return "$status"
+          }
+          if handoff >"$scratch/handoff.log" 2>&1; then
+            echo OK
+          else
+            echo FAIL
+            exit 1
+          fi
