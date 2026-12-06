@@ -1,0 +1,67 @@
+name: Publisher shadow replay
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publisher-shadow-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Install validation tools
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install --no-install-recommends ffmpeg
+          fi
+          python3 -m venv "$RUNNER_TEMP/shadow-python"
+          "$RUNNER_TEMP/shadow-python/bin/pip" install -q pytest requests numpy pillow jieba 'opencv-python-headless<5' fonttools
+      - name: Replay the publisher privately
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PILOT_TOKEN }}
+          PILOT_TARGET: ${{ secrets.PILOT_TARGET }}
+          PILOT_REF: ${{ secrets.PILOT_REF }}
+        run: |
+          set -u
+          umask 077
+          scratch=$(mktemp -d)
+          trap 'rm -rf -- "$scratch"' EXIT
+          [[ "$PILOT_TARGET" =~ ^[a-zA-Z0-9-]+/ly-split-pilot-private-[0-9]+$ ]] || exit 1
+          test "$(gh api "repos/$PILOT_TARGET" --jq .private 2>/dev/null)" = true || exit 1
+          mkdir "$scratch/report"
+          replay() {
+            gh release download shadow-input-20261206 --repo "$PILOT_TARGET" --dir "$scratch" --pattern 'shadow_publish.py' || return
+            gh release download story-input-20261206 --repo "$PILOT_TARGET" --dir "$scratch" --pattern 'production-snapshot.tar.gz' || return
+            gh release download stock-input-20261206 --repo "$PILOT_TARGET" --dir "$scratch" --pattern 'recent-delivery.zip' || return
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$PILOT_TARGET/contents/test-stock/inventory.json" > "$scratch/inventory.json" || return
+            asset_id=$(gh api "repos/$PILOT_TARGET/releases/tags/stock-input-20261206" --jq '.assets[] | select(.name == "recent-delivery.zip") | .id') || return
+            [[ "$asset_id" =~ ^[0-9]+$ ]] || return 1
+            tar -xzf "$scratch/production-snapshot.tar.gz" -C "$scratch" || return
+            cd "$scratch/source" || return
+            # The replay receives no repository/runner credentials and has no working network.
+            offline() {
+              sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups \
+                env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 PYTHONPATH="$scratch/source/linyuan/fc:$scratch/source/linyuan" \
+                "$RUNNER_TEMP/shadow-python/bin/python" "$@"
+            }
+            offline "$scratch/shadow_publish.py" "$scratch/recent-delivery.zip" \
+              "$scratch/inventory.json" "$asset_id" "$scratch/report" || return
+            offline -m pytest -q \
+              tests/test_linyuan_missed_slots.py tests/test_linyuan_makeup_slot.py \
+              tests/test_linyuan_publishing_experiment.py tests/test_linyuan_required_treatment_slots.py \
+              tests/test_linyuan_treatment_fallback_window.py tests/test_linyuan_upload_reconciliation.py \
+              tests/test_linyuan_receipt_recovery.py tests/test_linyuan_ci_upload.py \
+              tests/test_linyuan_fc_cost.py tests/test_linyuan_reserve_integrity.py \
+              tests/test_linyuan_state_merge.py tests/test_linyuan_platform_collections.py \
+              tests/test_linyuan_daily_collections.py > "$scratch/report/regression.txt" 2>&1
+          }
+          result=0
+          replay > "$scratch/report/diagnostic.log" 2>&1 || result=$?
+          gh release create "shadow-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --repo "$PILOT_TARGET" \
+            --target "$PILOT_REF" --prerelease --title 'Publisher test evidence' "$scratch/report/"* >/dev/null 2>&1 || result=1
+          if [ "$result" -eq 0 ]; then echo OK; else echo FAIL; exit 1; fi
