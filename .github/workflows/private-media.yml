@@ -34,8 +34,8 @@ jobs:
             mkdir "$scratch/result" || return
             status=0
             prepare() {
-              gh release download story-input-20261206 --repo "$PILOT_TARGET" --dir "$scratch" --pattern 'replay-input-v2.tar.gz' || return
-              tar -xzf "$scratch/replay-input-v2.tar.gz" -C "$scratch" || return
+              gh release download story-input-20261206 --repo "$PILOT_TARGET" --dir "$scratch" --pattern 'replay-input-v3.tar.gz' || return
+              tar -xzf "$scratch/replay-input-v3.tar.gz" -C "$scratch" || return
               if ! gh release download story-input-20261206 --repo "$PILOT_TARGET" --dir "$scratch/input" --pattern 'production-snapshot.tar.gz'; then
                 env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 \
                   bash "$scratch/input/prepare-replay.sh" "$scratch" || return
