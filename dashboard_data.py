@@ -26,7 +26,8 @@ def load(revision, filename):
 
 
 def timestamp(row, parent):
-    for value in (row.get('publish_time'), row.get('ts'), parent.get('publish_time'), parent.get('ts')):
+    # Match the monitoring page: publish_time can be the source video's date.
+    for value in (row.get('ts'), parent.get('ts')):
         if type(value) in (int, float) and 1_500_000_000 < value < 2_100_000_000:
             return datetime.fromtimestamp(value, CN)
     return None
@@ -36,7 +37,8 @@ def published_rows(state, reference):
     earliest = reference.date() - timedelta(days=6)
     result = {}
     for batch in state['published'].values():
-        for part in batch.get('parts') or [batch]:
+        parts = batch.get('parts') or [{'bvid': bvid} for bvid in batch.get('bvids', [])] or [batch]
+        for part in parts:
             bvid = part.get('bvid')
             if not isinstance(bvid, str) or not re.fullmatch(r'BV[0-9a-zA-Z]{10}', bvid):
                 continue
