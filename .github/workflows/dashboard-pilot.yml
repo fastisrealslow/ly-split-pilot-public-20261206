@@ -1,0 +1,84 @@
+name: Private stock and dashboard test
+on:
+  workflow_dispatch:
+    inputs:
+      snapshot:
+        required: true
+        type: choice
+        options: [baseline, refresh]
+permissions:
+  contents: read
+concurrency:
+  group: dashboard-pilot
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install validation tools
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install --no-install-recommends ffmpeg
+          fi
+          python3 -m venv "$RUNNER_TEMP/stock-python"
+          "$RUNNER_TEMP/stock-python/bin/pip" install -q requests numpy pillow jieba 'opencv-python-headless<5' fonttools
+      - name: Validate and register private stock
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PILOT_TOKEN }}
+          PILOT_TARGET: ${{ secrets.PILOT_TARGET }}
+          PILOT_REF: ${{ secrets.PILOT_REF }}
+        run: |
+          set -u
+          umask 077
+          scratch=$(mktemp -d)
+          trap 'rm -rf -- "$scratch"' EXIT
+          intake() {
+            [[ "$PILOT_TARGET" =~ ^[a-zA-Z0-9-]+/ly-split-pilot-private-[0-9]+$ ]] || return 1
+            test "$(gh api "repos/$PILOT_TARGET" --jq .private)" = true || return 1
+            gh release download stock-input-20261206 --repo "$PILOT_TARGET" --dir "$scratch" || return
+            gh release download story-input-20261206 --repo "$PILOT_TARGET" --dir "$scratch" --pattern 'production-snapshot.tar.gz' || return
+            tar -xzf "$scratch/production-snapshot.tar.gz" -C "$scratch" || return
+            env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 PYTHONPATH="$scratch/source/linyuan" \
+              "$RUNNER_TEMP/stock-python/bin/python" "$scratch/intake.py" "$scratch" "$scratch/validated.json" || return
+            python3 stock_bridge.py "$PILOT_TARGET" "$scratch/validated.json" "$RUNNER_TEMP/public-stock-summary.json"
+          }
+          if intake >"$scratch/diagnostic.log" 2>&1; then
+            echo OK
+          else
+            if test "$(gh api "repos/$PILOT_TARGET" --jq .private 2>/dev/null)" = true; then
+              gh release create "stock-diagnostic-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --repo "$PILOT_TARGET" \
+                --target "$PILOT_REF" --prerelease --title 'Test intake diagnostic' "$scratch/diagnostic.log" >/dev/null 2>&1 || true
+            fi
+            echo FAIL
+            exit 1
+          fi
+      - name: Export test dashboard
+        env:
+          SNAPSHOT: ${{ inputs.snapshot }}
+        run: |
+          mkdir page
+          cp dashboard/index.html dashboard/app.js page/
+          python3 dashboard_data.py "$SNAPSHOT" "$RUNNER_TEMP/public-stock-summary.json" page/dashboard.json
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: page
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
