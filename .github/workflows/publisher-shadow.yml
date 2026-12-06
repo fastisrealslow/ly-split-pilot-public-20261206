@@ -35,7 +35,8 @@ jobs:
           test "$(gh api "repos/$PILOT_TARGET" --jq .private 2>/dev/null)" = true || exit 1
           mkdir "$scratch/report"
           replay() {
-            gh release download shadow-input-20261206 --repo "$PILOT_TARGET" --dir "$scratch" --pattern 'shadow_publish.py' || return
+            gh release download shadow-input-20261206 --repo "$PILOT_TARGET" --dir "$scratch" \
+              --pattern 'shadow_publish.py' --pattern 'dashboard_data.py' || return
             gh release download story-input-20261206 --repo "$PILOT_TARGET" --dir "$scratch" --pattern 'production-snapshot.tar.gz' || return
             gh release download stock-input-20261206 --repo "$PILOT_TARGET" --dir "$scratch" --pattern 'recent-delivery.zip' || return
             gh api -H 'Accept: application/vnd.github.raw+json' "repos/$PILOT_TARGET/contents/test-stock/inventory.json" > "$scratch/inventory.json" || return
