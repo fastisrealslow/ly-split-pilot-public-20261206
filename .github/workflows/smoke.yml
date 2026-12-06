@@ -1,0 +1,31 @@
+name: Synthetic media handoff
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: synthetic-media-handoff
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check media tooling
+        shell: bash
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install --no-install-recommends ffmpeg
+          fi
+      - name: Run synthetic handoff
+        shell: bash
+        env:
+          PILOT_TARGET: ${{ secrets.PILOT_TARGET }}
+          PILOT_REF: ${{ secrets.PILOT_REF }}
+          PILOT_TOKEN: ${{ secrets.PILOT_TOKEN }}
+        run: python3 smoke.py
