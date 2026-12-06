@@ -19,7 +19,7 @@ jobs:
             sudo apt-get -qq install --no-install-recommends ffmpeg
           fi
           python3 -m venv "$RUNNER_TEMP/shadow-python"
-          "$RUNNER_TEMP/shadow-python/bin/pip" install -q pytest requests numpy pillow jieba 'opencv-python-headless<5' fonttools
+          "$RUNNER_TEMP/shadow-python/bin/pip" install -q pytest requests numpy pillow jieba 'opencv-python-headless<5' fonttools pyyaml
       - name: Replay the publisher privately
         shell: bash
         env:
@@ -44,6 +44,12 @@ jobs:
             [[ "$asset_id" =~ ^[0-9]+$ ]] || return 1
             tar -xzf "$scratch/production-snapshot.tar.gz" -C "$scratch" || return
             cd "$scratch/source" || return
+            # Restore the read-only fixtures omitted from the private code archive.
+            fixture_source=https://raw.githubusercontent.com/fastisrealslow/bilingual-subtitle-burner/68688fe52b8c1b199c037726442333dbdffdf3df
+            for fixture in linyuan/.automation/fc_cost_rollout.json linyuan/.automation/fc_state.json linyuan/dashboard/data.json; do
+              mkdir -p "$(dirname -- "$fixture")" || return
+              curl -fsSL --retry 2 --max-time 90 "$fixture_source/$fixture" -o "$fixture" || return
+            done
             # The replay receives no repository/runner credentials and has no working network.
             offline() {
               sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups \
