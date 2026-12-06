@@ -62,6 +62,10 @@ jobs:
           }
           result=0
           replay > "$scratch/report/diagnostic.log" 2>&1 || result=$?
+          evidence=("$scratch/report/diagnostic.log")
+          for file in shadow-report.json regression.txt simulated-state.json simulated-collections.json; do
+            if [ -f "$scratch/report/$file" ]; then evidence+=("$scratch/report/$file"); fi
+          done
           gh release create "shadow-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --repo "$PILOT_TARGET" \
-            --target "$PILOT_REF" --prerelease --title 'Publisher test evidence' "$scratch/report/"* >/dev/null 2>&1 || result=1
+            --target "$PILOT_REF" --prerelease --title 'Publisher test evidence' "${evidence[@]}" >/dev/null 2>&1 || exit 31
           if [ "$result" -eq 0 ]; then echo OK; else echo FAIL; exit 1; fi
