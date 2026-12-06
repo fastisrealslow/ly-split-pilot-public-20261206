@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>林园监控 · 测试看板</title>
+<style>
+  body{margin:0;background:#f4f6f5;color:#1c3028;font:16px/1.55 system-ui,sans-serif}
+  main{max-width:960px;margin:28px auto;padding:0 18px}h1{font-size:1.7rem;margin:0}h2{font-size:1.18rem;margin:0 0 12px}
+  section{margin:16px 0;padding:18px;background:white;border:1px solid #d7e2dd;border-radius:10px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  button{border:1px solid #214d3a;border-radius:6px;background:white;padding:8px 14px;color:#214d3a;font:inherit;cursor:pointer}
+  .muted{color:#52645a;margin:6px 0 10px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}
+  th,td{text-align:left;padding:7px 10px;border-bottom:1px solid #e3ebe6} a{color:#196142}li{margin-bottom:7px}
+</style>
+<main>
+  <header><h1>林园监控 · 测试看板</h1><button id="refresh" type="button">刷新数据</button></header>
+  <p id="status" class="muted" role="status">正在读取测试数据</p>
+  <section><h2>同行对比</h2><div class="scroll"><table id="peers"></table></div></section>
+  <section><h2>每日发布</h2><p class="muted">历史公开回执 · 北京时间</p><div class="scroll"><table id="daily"></table></div>
+    <details><summary>查看已发布稿件</summary><ul id="published"></ul></details>
+  </section>
+  <section><h2>私有库存测试</h2><div id="stock"></div></section>
+</main>
+<script src="app.js" defer></script>
+</html>
