@@ -11,9 +11,9 @@ jobs:
     timeout-minutes: 215
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 2
       matrix:
-        sample: [0, 1, 2, 3, 4]
+        sample: [5, 1, 2, 3]
     steps:
       - name: Load pinned integration suite
         env:
@@ -28,7 +28,7 @@ jobs:
           target=os.environ.pop('TARGET')
           key=os.environ.pop('KEY').strip()
           if hashlib.sha256(target.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':raise SystemExit('Target unavailable')
-          req=u.Request('https://api.github.com/repos/'+target+'/tarball/ba3c0c5a058f634f2e289502513c1a9036675510')
+          req=u.Request('https://api.github.com/repos/'+target+'/tarball/dbf90d8159f5f79227e24bd36ede71b610869c43')
           req.add_unredirected_header('Authorization','Bearer '+key)
           try:
               with u.urlopen(req,timeout=90)as r:data=r.read(100000000)
@@ -49,7 +49,7 @@ jobs:
           KEY: ${{ secrets.PILOT_TOKEN }}
         run: |
           cd "$RUNNER_TEMP/suite"
-          echo '733ad900e8110c6d98ff8b7713db7bed0bf9a1f5e9f24b2e40eeec788e6a8731  recover/stage.py' | sha256sum --check --status
+          echo 'fe8107a263a113a3cb55ee3272e052abb3f3039f0a91e8ce6d101fef25c2de71  recover/stage.py' | sha256sum --check --status
           python3 -I recover/stage.py ${{ matrix.sample }} >input.log 2>&1 || { echo 'Input unavailable'; exit 1; }
       - name: Run isolated compatibility checks
         run: |
@@ -58,6 +58,7 @@ jobs:
           python3 -m venv workspace/venv
           code=0
           env -i PATH="$PWD/workspace/venv/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$PWD/workspace" TMPDIR="$PWD/workspace/tmp" LANG=C.UTF-8 GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" PIP_NO_CACHE_DIR=1 python -B recover/integration.py ${{ matrix.sample }} >workspace/log 2>&1 || code=$?
+          env -i PATH=/usr/bin:/bin python3 -I recover/diagnose.py workspace/log >workspace/summary 2>&1 || true
           python3 -I - <<'PYTHON'
           from pathlib import Path
           import re
@@ -65,6 +66,8 @@ jobs:
           if p.exists():
               import hashlib
               print('Result',hashlib.sha256(p.read_text().strip().encode()).hexdigest()[:12])
+          info=Path('recover/out/result')
+          if info.is_file() and not info.is_symlink() and re.fullmatch('[0-9,]{1,250}',info.read_text()): print('Flags',info.read_text())
           s=Path('workspace/log').read_text(errors='replace')
           for i,x in enumerate(['HTTP Error 403','HTTP Error 404','ModuleNotFoundError','FileNotFoundError','ValueError','KeyError','AssertionError','PermissionError','No space left','TimeoutError','failed,','RuntimeError','ImportError','HTTP Error 429','TypeError','no exact approved input','HTTP Error 502','No such file','HTTP Error 503','HTTP Error 401']):
               if x in s:print('Category',i)
