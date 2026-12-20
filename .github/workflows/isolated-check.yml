@@ -8,59 +8,61 @@ jobs:
   integration:
     if: github.repository == 'fastisrealslow/ly-split-pilot-public-20261206' && github.actor == github.repository_owner
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 215
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        sample: [0, 1, 2, 3, 4, 5]
     steps:
-      - name: Prepare test tools
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-          mkdir -m 700 "$RUNNER_TEMP/suite"
-      - name: Fetch fixed inputs
+      - name: Load pinned integration suite
         env:
           TARGET: ${{ secrets.PILOT_TARGET }}
           KEY: ${{ secrets.PILOT_TOKEN }}
         run: |
           python3 -I - <<'PYTHON'
-          import os,hashlib,urllib.request as u,sys
+          import os,hashlib,urllib.request as u,tarfile,io
           from pathlib import Path
           root=Path(os.environ['RUNNER_TEMP'])/'suite'
+          root.mkdir(mode=0o700)
           target=os.environ.pop('TARGET')
           key=os.environ.pop('KEY').strip()
-          if not key:raise SystemExit('Credential unavailable')
           if hashlib.sha256(target.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':raise SystemExit('Target unavailable')
+          req=u.Request('https://api.github.com/repos/'+target+'/tarball/1b5910bb23b572fe84b807bb9fe183793f76177c')
+          req.add_unredirected_header('Authorization','Bearer '+key)
           try:
-              with u.urlopen(u.Request('https://api.github.com/user',headers={'Authorization':'Bearer '+key}),timeout=20) as a:
-                  if a.status!=200:raise SystemExit('Authentication rejected')
-              print('Authentication accepted')
-          except u.HTTPError as e:raise SystemExit('Authentication refused '+str(e.code)) from None
-          except Exception:raise SystemExit('Authentication unavailable') from None
-          def fetch(repo,rev,name,sha,private):
-              req=u.Request('https://api.github.com/repos/'+repo+'/contents/'+name+'?ref='+rev,headers={'Accept':'application/vnd.github.raw+json'})
-              if private:req.add_unredirected_header('Authorization','Bearer '+key)
-              if not private:req=u.Request('https://raw.githubusercontent.com/'+repo+'/'+rev+'/'+name)
-              try:
-                  with u.urlopen(req,timeout=35)as res:data=res.read(65536)
-              except u.HTTPError as e:
-                  kind='dependency' if private else 'component'
-                  limit='quota' if e.headers.get('x-ratelimit-remaining')=='0' else 'access'
-                  raise SystemExit(f'{kind} {e.code} {limit}') from None
-              if hashlib.sha256(data).hexdigest()!=sha:raise SystemExit('Content mismatch')
-              dest=root/('dependency' if private else 'component')/Path(name).name
-              dest.parent.mkdir(exist_ok=True)
-              dest.write_bytes(data)
-              print('Verified dependency' if private else 'Verified component')
-          try:
-              fetch(target,'eb8f62898e198740e6505b319434b2110c706ce6','recover/guard.py','abd95d8cf0fe915b10b20af9cafda8c514ef24ab000c78cd19971fdd492fd396',True)
-              fetch(target,'eb8f62898e198740e6505b319434b2110c706ce6','recover/contract.py','68a440837d16e7474690e8963f56e2e9f8a0b2c3b0af4e2b3c7c39407285f065',True)
-              fetch(os.environ['GITHUB_REPOSITORY'],'29ba145bc2a591df92b3958bdd225c2ceaf6e7ed','media_check/probe.py','457e10c6cc4062c95e7dcc6fad1cb07ca78e99ccdbd701872a957566cb89f04d',False)
-          except u.HTTPError as e:raise SystemExit('Read refused '+str(e.code)) from None
-          except Exception:raise SystemExit('Fetch failed') from None
+              with u.urlopen(req,timeout=90)as r:data=r.read(100000000)
+              with tarfile.open(fileobj=io.BytesIO(data))as f:
+                  for m in f:
+                      if not m.isfile(): continue
+                      name=m.name.partition('/')[2]
+                      dest=(root/name).resolve()
+                      if root not in dest.parents:raise ValueError()
+                      dest.parent.mkdir(exist_ok=True,parents=True)
+                      dest.write_bytes(f.extractfile(m).read())
+          except u.HTTPError as e:raise SystemExit('Unavailable '+str(e.code)) from None
+          except Exception:raise SystemExit('Unavailable') from None
           PYTHON
-      - name: Exercise component with isolated inputs
+      - name: Run isolated compatibility checks
         run: |
           cd "$RUNNER_TEMP/suite"
-          env -i PATH=/usr/bin:/bin HOME="$PWD" TMPDIR="$PWD" python3 -B -E -s dependency/contract.py >test.log 2>&1 || { echo 'Test failed'; exit 1; }
-          echo PASS
-      - name: Remove test directory
+          mkdir -p workspace/tmp
+          python3 -m venv workspace/venv
+          code=0
+          env -i PATH="$PWD/workspace/venv/bin:/usr/bin:/bin:/usr/local/bin" HOME="$PWD/workspace" TMPDIR="$PWD/workspace/tmp" LANG=C.UTF-8 GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" PIP_NO_CACHE_DIR=1 python -B recover/integration.py ${{ matrix.sample }} >workspace/log 2>&1 || code=$?
+          python3 -I - <<'PYTHON'
+          from pathlib import Path
+          import re
+          p=Path('recover/out/phase')
+          if p.exists():
+              import hashlib
+              print('Result',hashlib.sha256(p.read_text().strip().encode()).hexdigest()[:12])
+          s=Path('workspace/log').read_text(errors='replace')
+          for i,x in enumerate(['HTTP Error 403','HTTP Error 404','ModuleNotFoundError','FileNotFoundError','ValueError','KeyError','AssertionError','PermissionError','No space left','TimeoutError','failed,','RuntimeError','ImportError','HTTP Error 429','TypeError','no exact approved input','HTTP Error 502','No such file','HTTP Error 503','HTTP Error 401']):
+              if x in s:print('Category',i)
+          PYTHON
+          exit "$code"
+      - name: Verify cleanup
         if: always()
         run: |
           set -eu
