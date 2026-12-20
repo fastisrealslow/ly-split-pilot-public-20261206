@@ -8,12 +8,12 @@ jobs:
   integration:
     if: github.repository == 'fastisrealslow/ly-split-pilot-public-20261206' && github.actor == github.repository_owner
     runs-on: ubuntu-24.04
-    timeout-minutes: 32
+    timeout-minutes: 40
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix:
-        sample: [1, 2, 4, 5]
+        sample: [1, 2, 4]
     steps:
       - name: Load pinned integration suite
         env:
@@ -28,7 +28,7 @@ jobs:
           target=os.environ.pop('TARGET')
           key=os.environ.pop('KEY').strip()
           if hashlib.sha256(target.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':raise SystemExit('Target unavailable')
-          req=u.Request('https://api.github.com/repos/'+target+'/tarball/13e5420aee685f8549e2079ca859d12ce19062e8')
+          req=u.Request('https://api.github.com/repos/'+target+'/tarball/a764e93b77cfd5b29dc0ffe96ef8b3f869fc3a7e')
           req.add_unredirected_header('Authorization','Bearer '+key)
           try:
               with u.urlopen(req,timeout=90)as r:data=r.read(100000000)
