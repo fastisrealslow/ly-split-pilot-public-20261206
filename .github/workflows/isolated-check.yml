@@ -8,12 +8,12 @@ jobs:
   integration:
     if: github.repository == 'fastisrealslow/ly-split-pilot-public-20261206' && github.actor == github.repository_owner
     runs-on: ubuntu-24.04
-    timeout-minutes: 320
+    timeout-minutes: 32
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        sample: [9, 10]
+        sample: [1, 2, 4, 5]
     steps:
       - name: Load pinned integration suite
         env:
@@ -28,7 +28,7 @@ jobs:
           target=os.environ.pop('TARGET')
           key=os.environ.pop('KEY').strip()
           if hashlib.sha256(target.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':raise SystemExit('Target unavailable')
-          req=u.Request('https://api.github.com/repos/'+target+'/tarball/09e4e94e09e95a717c1d9c4632769f6ae918a4f3')
+          req=u.Request('https://api.github.com/repos/'+target+'/tarball/13e5420aee685f8549e2079ca859d12ce19062e8')
           req.add_unredirected_header('Authorization','Bearer '+key)
           try:
               with u.urlopen(req,timeout=90)as r:data=r.read(100000000)
@@ -49,15 +49,15 @@ jobs:
           KEY: ${{ secrets.PILOT_TOKEN }}
         run: |
           cd "$RUNNER_TEMP/suite"
-          echo '8f4242b8ae0f6530911cc81df4cd203e08eebb735b8956a3d1b6b3747e64cc07  recover/stage.py' | sha256sum --check --status
-          python3 -I recover/stage.py ${{ matrix.sample }} >input.log 2>&1 || { echo 'Input unavailable'; exit 1; }
+          echo 'e89ed67a7320c4034e0aa9c49a1aec8461d5b86499ce639c96d961c676340a0b  recover/stage.py' | sha256sum --check --status
+          ORIGIN_ONLY=1 python3 -I recover/stage.py ${{ matrix.sample }} >input.log 2>&1 || { echo 'Input unavailable'; exit 1; }
       - name: Run isolated compatibility checks
         run: |
           cd "$RUNNER_TEMP/suite"
           mkdir -p workspace/tmp
           python3 -m venv workspace/venv
           code=0
-          env -i PATH="$PWD/workspace/venv/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$PWD/workspace" TMPDIR="$PWD/workspace/tmp" LANG=C.UTF-8 GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" PIP_NO_CACHE_DIR=1 python -B recover/pair.py ${{ matrix.sample }} >workspace/log 2>&1 || code=$?
+          env -i PATH="$PWD/workspace/venv/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$PWD/workspace" TMPDIR="$PWD/workspace/tmp" LANG=C.UTF-8 GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" PIP_NO_CACHE_DIR=1 python -B recover/transport.py ${{ matrix.sample }} >workspace/log 2>&1 || code=$?
           python3 -I - <<'PYTHON'
           import re,pathlib
           p=pathlib.Path('recover/summary')
