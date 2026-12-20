@@ -24,9 +24,15 @@ jobs:
           from pathlib import Path
           root=Path(os.environ['RUNNER_TEMP'])/'suite'
           target=os.environ.pop('TARGET')
-          key=os.environ.pop('KEY')
+          key=os.environ.pop('KEY').strip()
           if not key:raise SystemExit('Credential unavailable')
           if hashlib.sha256(target.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':raise SystemExit('Target unavailable')
+          try:
+              with u.urlopen(u.Request('https://api.github.com/user',headers={'Authorization':'Bearer '+key}),timeout=20) as a:
+                  if a.status!=200:raise SystemExit('Authentication rejected')
+              print('Authentication accepted')
+          except u.HTTPError as e:raise SystemExit('Authentication refused '+str(e.code)) from None
+          except Exception:raise SystemExit('Authentication unavailable') from None
           def fetch(repo,rev,name,sha,private):
               req=u.Request('https://api.github.com/repos/'+repo+'/contents/'+name+'?ref='+rev,headers={'Accept':'application/vnd.github.raw+json'})
               if private:req.add_unredirected_header('Authorization','Bearer '+key)
