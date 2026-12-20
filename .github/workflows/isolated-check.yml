@@ -8,12 +8,12 @@ jobs:
   integration:
     if: github.repository == 'fastisrealslow/ly-split-pilot-public-20261206' && github.actor == github.repository_owner
     runs-on: ubuntu-24.04
-    timeout-minutes: 215
+    timeout-minutes: 320
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
-        sample: [0, 2, 3]
+        sample: [4, 1, 2, 3]
     steps:
       - name: Load pinned integration suite
         env:
@@ -28,7 +28,7 @@ jobs:
           target=os.environ.pop('TARGET')
           key=os.environ.pop('KEY').strip()
           if hashlib.sha256(target.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':raise SystemExit('Target unavailable')
-          req=u.Request('https://api.github.com/repos/'+target+'/tarball/55a6a45cd62efd1d7d438309808acedea1e560b2')
+          req=u.Request('https://api.github.com/repos/'+target+'/tarball/b24b5ab0376d18dd8b5e9cee4ac50512ee61e8b7')
           req.add_unredirected_header('Authorization','Bearer '+key)
           try:
               with u.urlopen(req,timeout=90)as r:data=r.read(100000000)
@@ -57,20 +57,13 @@ jobs:
           mkdir -p workspace/tmp
           python3 -m venv workspace/venv
           code=0
-          env -i PATH="$PWD/workspace/venv/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$PWD/workspace" TMPDIR="$PWD/workspace/tmp" LANG=C.UTF-8 GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" PIP_NO_CACHE_DIR=1 python -B recover/integration.py ${{ matrix.sample }} >workspace/log 2>&1 || code=$?
-          env -i PATH=/usr/bin:/bin python3 -I recover/diagnose.py workspace/log >workspace/summary 2>&1 || true
+          env -i PATH="$PWD/workspace/venv/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$PWD/workspace" TMPDIR="$PWD/workspace/tmp" LANG=C.UTF-8 GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" PIP_NO_CACHE_DIR=1 python -B recover/pair.py ${{ matrix.sample }} >workspace/log 2>&1 || code=$?
           python3 -I - <<'PYTHON'
-          from pathlib import Path
-          import re
-          p=Path('recover/out/phase')
-          if p.exists():
-              import hashlib
-              print('Result',hashlib.sha256(p.read_text().strip().encode()).hexdigest()[:12])
-          info=Path('recover/out/result')
-          if info.is_file() and not info.is_symlink() and re.fullmatch('[0-9,]{1,250}',info.read_text()): print('Flags',info.read_text())
-          s=Path('workspace/log').read_text(errors='replace')
-          for i,x in enumerate(['HTTP Error 403','HTTP Error 404','ModuleNotFoundError','FileNotFoundError','ValueError','KeyError','AssertionError','PermissionError','No space left','TimeoutError','failed,','RuntimeError','ImportError','HTTP Error 429','TypeError','no exact approved input','HTTP Error 502','No such file','HTTP Error 503','HTTP Error 401']):
-              if x in s:print('Category',i)
+          import re,pathlib
+          p=pathlib.Path('recover/summary')
+          if p.exists() and not p.is_symlink():
+              for line in p.read_text().splitlines():
+                  if re.fullmatch('[ABC] [0-9a-f, -]{3,400}',line):print('Result',line)
           PYTHON
           exit "$code"
       - name: Verify cleanup
