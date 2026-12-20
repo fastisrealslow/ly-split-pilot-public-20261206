@@ -11,9 +11,9 @@ jobs:
     timeout-minutes: 320
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2
       matrix:
-        sample: [4, 1, 2, 3]
+        sample: [6, 7, 8]
     steps:
       - name: Load pinned integration suite
         env:
@@ -28,7 +28,7 @@ jobs:
           target=os.environ.pop('TARGET')
           key=os.environ.pop('KEY').strip()
           if hashlib.sha256(target.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':raise SystemExit('Target unavailable')
-          req=u.Request('https://api.github.com/repos/'+target+'/tarball/b24b5ab0376d18dd8b5e9cee4ac50512ee61e8b7')
+          req=u.Request('https://api.github.com/repos/'+target+'/tarball/625eeff2b2548a2f704de6835d27a61bd77a24b9')
           req.add_unredirected_header('Authorization','Bearer '+key)
           try:
               with u.urlopen(req,timeout=90)as r:data=r.read(100000000)
@@ -49,7 +49,7 @@ jobs:
           KEY: ${{ secrets.PILOT_TOKEN }}
         run: |
           cd "$RUNNER_TEMP/suite"
-          echo 'fe8107a263a113a3cb55ee3272e052abb3f3039f0a91e8ce6d101fef25c2de71  recover/stage.py' | sha256sum --check --status
+          echo '8f4242b8ae0f6530911cc81df4cd203e08eebb735b8956a3d1b6b3747e64cc07  recover/stage.py' | sha256sum --check --status
           python3 -I recover/stage.py ${{ matrix.sample }} >input.log 2>&1 || { echo 'Input unavailable'; exit 1; }
       - name: Run isolated compatibility checks
         run: |
