@@ -1,0 +1,31 @@
+name: Optional private integration test
+on:
+  push:
+    branches: [review/isolated-contract-1220]
+    paths: [.github/workflows/isolated-check.yml]
+permissions: {}
+jobs:
+  integration:
+    if: github.repository == 'fastisrealslow/ly-split-pilot-public-20261206' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Verify read access without persisting credentials
+        env:
+          TARGET: ${{ secrets.PILOT_TARGET }}
+          KEY: ${{ secrets.PILOT_TOKEN }}
+        run: |
+          python3 -I - <<'PY'
+          import os, hashlib, urllib.request, json
+          target=os.environ.pop('TARGET')
+          key=os.environ.pop('KEY')
+          if not key:raise SystemExit('Credential unavailable')
+          if hashlib.sha256(target.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':raise SystemExit('Target unavailable')
+          req=urllib.request.Request('https://api.github.com/repos/'+target+'/commits/56f8c6b46e85ea1cd68f7469a6a84945a7a1e07d',headers={'Accept':'application/vnd.github.sha'})
+          req.add_unredirected_header('Authorization','Bearer '+key)
+          try:
+              with urllib.request.urlopen(req,timeout=30) as r: assert r.read().decode().strip()=='56f8c6b46e85ea1cd68f7469a6a84945a7a1e07d'
+          except urllib.error.HTTPError as e:raise SystemExit('Read refused '+str(e.code)) from None
+          except Exception:raise SystemExit('Check failed') from None
+          print('Access verified')
+          PY
