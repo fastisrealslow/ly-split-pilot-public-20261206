@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
-      - name: Check visible caches and workflow artifacts
+      - name: Recount visible caches and workflow artifacts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
