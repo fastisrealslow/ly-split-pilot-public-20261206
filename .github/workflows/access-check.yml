@@ -33,5 +33,5 @@ jobs:
           if not repo.get('private'):sys.exit('Unexpected scope')
           obj=get('/contents/candidate-1220/index.json?ref=417c549b6ba4e5b86a3ab892deecb12ac85f35c4')
           if obj.get('type')!='file':sys.exit('Invalid fixture')
-          print('Read passed')
+          print('Read verified')
           PY
