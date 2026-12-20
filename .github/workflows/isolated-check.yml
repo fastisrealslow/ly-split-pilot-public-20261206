@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        sample: [6, 7, 8]
+        sample: [9, 10]
     steps:
       - name: Load pinned integration suite
         env:
@@ -28,7 +28,7 @@ jobs:
           target=os.environ.pop('TARGET')
           key=os.environ.pop('KEY').strip()
           if hashlib.sha256(target.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':raise SystemExit('Target unavailable')
-          req=u.Request('https://api.github.com/repos/'+target+'/tarball/625eeff2b2548a2f704de6835d27a61bd77a24b9')
+          req=u.Request('https://api.github.com/repos/'+target+'/tarball/09e4e94e09e95a717c1d9c4632769f6ae918a4f3')
           req.add_unredirected_header('Authorization','Bearer '+key)
           try:
               with u.urlopen(req,timeout=90)as r:data=r.read(100000000)
