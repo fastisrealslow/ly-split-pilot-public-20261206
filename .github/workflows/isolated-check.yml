@@ -36,11 +36,18 @@ jobs:
           def fetch(repo,rev,name,sha,private):
               req=u.Request('https://api.github.com/repos/'+repo+'/contents/'+name+'?ref='+rev,headers={'Accept':'application/vnd.github.raw+json'})
               if private:req.add_unredirected_header('Authorization','Bearer '+key)
-              with u.urlopen(req,timeout=35)as res:data=res.read(65536)
+              if not private:req=u.Request('https://raw.githubusercontent.com/'+repo+'/'+rev+'/'+name)
+              try:
+                  with u.urlopen(req,timeout=35)as res:data=res.read(65536)
+              except u.HTTPError as e:
+                  kind='dependency' if private else 'component'
+                  limit='quota' if e.headers.get('x-ratelimit-remaining')=='0' else 'access'
+                  raise SystemExit(f'{kind} {e.code} {limit}') from None
               if hashlib.sha256(data).hexdigest()!=sha:raise SystemExit('Content mismatch')
               dest=root/('dependency' if private else 'component')/Path(name).name
               dest.parent.mkdir(exist_ok=True)
               dest.write_bytes(data)
+              print('Verified dependency' if private else 'Verified component')
           try:
               fetch(target,'eb8f62898e198740e6505b319434b2110c706ce6','recover/guard.py','abd95d8cf0fe915b10b20af9cafda8c514ef24ab000c78cd19971fdd492fd396',True)
               fetch(target,'eb8f62898e198740e6505b319434b2110c706ce6','recover/contract.py','68a440837d16e7474690e8963f56e2e9f8a0b2c3b0af4e2b3c7c39407285f065',True)
