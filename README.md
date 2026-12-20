@@ -1,5 +1,15 @@
-# Synthetic media handoff
+# MP4 stream checker
 
-This example runs a synthetic video fixture on a standard GitHub-hosted Linux runner. It checks the video and writes the result to a separately authorized private GitHub repository. The workflow exports no Actions artifacts or caches. Its only trigger is a manual dispatch on `main`.
+A standalone local MP4 checker for Python 3.11+ with FFmpeg and FFprobe on PATH.
+It validates the expected SHA-256 when supplied, requires one video and one
+audio stream, decodes both tracks and returns dimensions, durations and digest.
+Use it with trusted local files. It does not upload media or require a token.
 
-Install the fixture in `ly-split-pilot-private-<numeric-id>` and configure the repository, pinned source revision, and repository-scoped access token as the `PILOT_TARGET`, `PILOT_REF`, and `PILOT_TOKEN` Actions secrets. Only use synthetic media and credentials for repositories created specifically for this demonstration.
+```python
+from media_check.probe import check
+report = check("sample.mp4")
+print(report["width"], report["height"])
+```
+
+Run the test suite with `python3 -m unittest discover -s media_check`.
+CI generates synthetic test streams. No private repository access is needed.
