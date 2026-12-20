@@ -1,0 +1,21 @@
+name: Media check library
+on:
+  push:
+    branches: [main, review/media-check-v1]
+    paths: ['media_check/**', '.github/workflows/media-check.yml']
+  pull_request:
+    paths: ['media_check/**', '.github/workflows/media-check.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: media_check
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: python3 -m unittest discover -s media_check
+      - run: sha256sum media_check/probe.py
