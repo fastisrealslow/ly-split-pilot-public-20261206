@@ -1,0 +1,19 @@
+name: Test retention audit
+on:
+  push:
+    branches: [review/isolated-contract-1220]
+    paths: [.github/workflows/check-retention.yml]
+permissions: {actions: read}
+jobs:
+  retention:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Count visible caches and workflow artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          for kind in caches artifacts; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/$kind?per_page=1" --jq '.total_count' | sed "s/^/RESULT $kind /"
+          done
