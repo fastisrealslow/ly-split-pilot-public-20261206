@@ -8,24 +8,49 @@ jobs:
   integration:
     if: github.repository == 'fastisrealslow/ly-split-pilot-public-20261206' && github.actor == github.repository_owner
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 8
     steps:
-      - name: Verify read access without persisting credentials
+      - name: Prepare test tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          mkdir -m 700 "$RUNNER_TEMP/suite"
+      - name: Fetch fixed inputs
         env:
           TARGET: ${{ secrets.PILOT_TARGET }}
           KEY: ${{ secrets.PILOT_TOKEN }}
         run: |
-          python3 -I - <<'PY'
-          import os, hashlib, urllib.request, json
+          python3 -I - <<'PYTHON'
+          import os,hashlib,urllib.request as u,sys
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])/'suite'
           target=os.environ.pop('TARGET')
           key=os.environ.pop('KEY')
           if not key:raise SystemExit('Credential unavailable')
           if hashlib.sha256(target.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':raise SystemExit('Target unavailable')
-          req=urllib.request.Request('https://api.github.com/repos/'+target+'/commits/56f8c6b46e85ea1cd68f7469a6a84945a7a1e07d',headers={'Accept':'application/vnd.github.sha'})
-          req.add_unredirected_header('Authorization','Bearer '+key)
+          def fetch(repo,rev,name,sha,private):
+              req=u.Request('https://api.github.com/repos/'+repo+'/contents/'+name+'?ref='+rev,headers={'Accept':'application/vnd.github.raw+json'})
+              if private:req.add_unredirected_header('Authorization','Bearer '+key)
+              with u.urlopen(req,timeout=35)as res:data=res.read(65536)
+              if hashlib.sha256(data).hexdigest()!=sha:raise SystemExit('Content mismatch')
+              dest=root/('dependency' if private else 'component')/Path(name).name
+              dest.parent.mkdir(exist_ok=True)
+              dest.write_bytes(data)
           try:
-              with urllib.request.urlopen(req,timeout=30) as r: assert r.read().decode().strip()=='56f8c6b46e85ea1cd68f7469a6a84945a7a1e07d'
-          except urllib.error.HTTPError as e:raise SystemExit('Read refused '+str(e.code)) from None
-          except Exception:raise SystemExit('Check failed') from None
-          print('Access verified')
-          PY
+              fetch(target,'eb8f62898e198740e6505b319434b2110c706ce6','recover/guard.py','abd95d8cf0fe915b10b20af9cafda8c514ef24ab000c78cd19971fdd492fd396',True)
+              fetch(target,'eb8f62898e198740e6505b319434b2110c706ce6','recover/contract.py','68a440837d16e7474690e8963f56e2e9f8a0b2c3b0af4e2b3c7c39407285f065',True)
+              fetch(os.environ['GITHUB_REPOSITORY'],'29ba145bc2a591df92b3958bdd225c2ceaf6e7ed','media_check/probe.py','457e10c6cc4062c95e7dcc6fad1cb07ca78e99ccdbd701872a957566cb89f04d',False)
+          except u.HTTPError as e:raise SystemExit('Read refused '+str(e.code)) from None
+          except Exception:raise SystemExit('Fetch failed') from None
+          PYTHON
+      - name: Exercise component with isolated inputs
+        run: |
+          cd "$RUNNER_TEMP/suite"
+          env -i PATH=/usr/bin:/bin HOME="$PWD" TMPDIR="$PWD" python3 -B -E -s dependency/contract.py >test.log 2>&1 || { echo 'Test failed'; exit 1; }
+          echo PASS
+      - name: Remove test directory
+        if: always()
+        run: |
+          set -eu
+          test -n "$RUNNER_TEMP"
+          rm -rf -- "$RUNNER_TEMP/suite"
+          test ! -e "$RUNNER_TEMP/suite"
