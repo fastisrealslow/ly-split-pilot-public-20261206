@@ -49,7 +49,7 @@ jobs:
           mkdir -p workspace/tmp
           python3 -m venv workspace/venv
           code=0
-          env -i PATH="$PWD/workspace/venv/bin:/usr/bin:/bin:/usr/local/bin" HOME="$PWD/workspace" TMPDIR="$PWD/workspace/tmp" LANG=C.UTF-8 GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" PIP_NO_CACHE_DIR=1 python -B recover/integration.py ${{ matrix.sample }} >workspace/log 2>&1 || code=$?
+          env -i PATH="$PWD/workspace/venv/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$PWD/workspace" TMPDIR="$PWD/workspace/tmp" LANG=C.UTF-8 GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" PIP_NO_CACHE_DIR=1 python -B recover/integration.py ${{ matrix.sample }} >workspace/log 2>&1 || code=$?
           python3 -I - <<'PYTHON'
           from pathlib import Path
           import re
