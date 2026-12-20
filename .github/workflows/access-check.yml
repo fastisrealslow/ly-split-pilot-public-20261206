@@ -1,0 +1,37 @@
+name: Integration access check
+on:
+  push:
+    branches: [review/access-check-1221]
+    paths: [.github/workflows/access-check.yml]
+permissions: {}
+jobs:
+  test:
+    if: github.repository == 'fastisrealslow/ly-split-pilot-public-20261206' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify fixture access
+        env:
+          TARGET: ${{ secrets.PILOT_TARGET }}
+          KEY: ${{ secrets.PILOT_TOKEN }}
+        run: |
+          python3 -I - <<'PY'
+          import os,hashlib,urllib.request as u,urllib.error as e,json,sys
+          dest=os.environ.pop('TARGET')
+          key=os.environ.pop('KEY').strip()
+          if not key or hashlib.sha256(dest.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':sys.exit('Configuration missing')
+          class Local(u.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          op=u.build_opener(Local)
+          def get(path):
+              req=u.Request('https://api.github.com/repos/'+dest+path,headers={'Authorization':'Bearer '+key})
+              try:
+                  with op.open(req,timeout=20) as f:return json.load(f)
+              except e.HTTPError as ex:sys.exit('HTTP '+str(ex.code))
+              except Exception:sys.exit('Connection failed')
+          repo=get('')
+          if not repo.get('private'):sys.exit('Unexpected scope')
+          obj=get('/contents/candidate-1220/index.json?ref=417c549b6ba4e5b86a3ab892deecb12ac85f35c4')
+          if obj.get('type')!='file':sys.exit('Invalid fixture')
+          print('Read passed')
+          PY
