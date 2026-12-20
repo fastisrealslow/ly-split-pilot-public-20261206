@@ -1,37 +1,57 @@
-name: Integration access check
+name: Optional private integration test
 on:
   push:
     branches: [review/access-check-1221]
     paths: [.github/workflows/access-check.yml]
 permissions: {}
 jobs:
-  test:
+  integration:
     if: github.repository == 'fastisrealslow/ly-split-pilot-public-20261206' && github.actor == github.repository_owner
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 10
     steps:
-      - name: Verify fixture access
+      - name: Load pinned integration suite
         env:
           TARGET: ${{ secrets.PILOT_TARGET }}
           KEY: ${{ secrets.PILOT_TOKEN }}
         run: |
-          python3 -I - <<'PY'
-          import os,hashlib,urllib.request as u,urllib.error as e,json,sys
-          dest=os.environ.pop('TARGET')
+          python3 -I - <<'PYTHON'
+          import os,hashlib,urllib.request as u,tarfile,io
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])/'suite'
+          root.mkdir(mode=0o700)
+          target=os.environ.pop('TARGET')
           key=os.environ.pop('KEY').strip()
-          if not key or hashlib.sha256(dest.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':sys.exit('Configuration missing')
-          class Local(u.HTTPRedirectHandler):
-              def redirect_request(self,*args):return None
-          op=u.build_opener(Local)
-          def get(path):
-              req=u.Request('https://api.github.com/repos/'+dest+path,headers={'Authorization':'Bearer '+key})
-              try:
-                  with op.open(req,timeout=20) as f:return json.load(f)
-              except e.HTTPError as ex:sys.exit('HTTP '+str(ex.code))
-              except Exception:sys.exit('Connection failed')
-          repo=get('')
-          if not repo.get('private'):sys.exit('Unexpected scope')
-          obj=get('/contents/candidate-1220/index.json?ref=417c549b6ba4e5b86a3ab892deecb12ac85f35c4')
-          if obj.get('type')!='file':sys.exit('Invalid fixture')
-          print('Read confirmed')
-          PY
+          if hashlib.sha256(target.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':raise SystemExit('Target unavailable')
+          req=u.Request('https://api.github.com/repos/'+target+'/tarball/1350183170daf37951b4622ca64810c432f61977')
+          req.add_unredirected_header('Authorization','Bearer '+key)
+          try:
+              with u.urlopen(req,timeout=90)as r:data=r.read(100000000)
+              with tarfile.open(fileobj=io.BytesIO(data))as f:
+                  for m in f:
+                      if not m.isfile(): continue
+                      name=m.name.partition('/')[2]
+                      dest=(root/name).resolve()
+                      if root not in dest.parents:raise ValueError()
+                      dest.parent.mkdir(exist_ok=True,parents=True)
+                      dest.write_bytes(f.extractfile(m).read())
+          except u.HTTPError as e:raise SystemExit('Unavailable '+str(e.code)) from None
+          except Exception:raise SystemExit('Unavailable') from None
+          PYTHON
+      - name: Run contract
+        shell: bash
+        run: |
+          set -eu
+          umask 077
+          cd "$RUNNER_TEMP/suite"
+          python3 -m venv venv
+          (set -e
+           venv/bin/python -m pip install --no-cache-dir -q requests pillow pyyaml jieba==0.42.1 numpy
+           env -i HOME="$PWD" PATH="$PWD/venv/bin:/usr/bin:/bin" LANG=C.UTF-8 python -B candidate-1220/restore.py core
+           env -i HOME="$PWD" PATH="$PWD/venv/bin:/usr/bin:/bin" LANG=C.UTF-8 python -B contract/test.py) >check.log 2>&1
+          echo 'Contract passed'
+      - name: Remove test files
+        if: always()
+        run: |
+          rm -rf -- "$RUNNER_TEMP/suite"
+          test ! -e "$RUNNER_TEMP/suite"
