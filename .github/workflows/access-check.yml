@@ -1,0 +1,58 @@
+name: Pinned integration suite
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/access-check.yml]
+  workflow_dispatch: {}
+permissions: {}
+jobs:
+  integration:
+    if: github.repository == 'fastisrealslow/ly-split-pilot-public-20261206' && github.actor == github.repository_owner && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Load pinned integration suite
+        env:
+          TARGET: ${{ secrets.PILOT_TARGET }}
+          KEY: ${{ secrets.PILOT_TOKEN }}
+        run: |
+          python3 -I - <<'PYTHON'
+          import os,hashlib,urllib.request as u,tarfile,io
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])/'suite'
+          root.mkdir(mode=0o700)
+          target=os.environ.pop('TARGET')
+          key=os.environ.pop('KEY').strip()
+          if hashlib.sha256(target.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':raise SystemExit('Target unavailable')
+          req=u.Request('https://api.github.com/repos/'+target+'/tarball/62ca60780bed717248550edb96876cc140623590')
+          req.add_unredirected_header('Authorization','Bearer '+key)
+          try:
+              with u.urlopen(req,timeout=90)as r:data=r.read(100000000)
+              with tarfile.open(fileobj=io.BytesIO(data))as f:
+                  for m in f:
+                      if not m.isfile(): continue
+                      name=m.name.partition('/')[2]
+                      dest=(root/name).resolve()
+                      if root not in dest.parents:raise ValueError()
+                      dest.parent.mkdir(exist_ok=True,parents=True)
+                      dest.write_bytes(f.extractfile(m).read())
+          except u.HTTPError as e:raise SystemExit('Unavailable '+str(e.code)) from None
+          except Exception:raise SystemExit('Unavailable') from None
+          PYTHON
+      - name: Run contract
+        shell: bash
+        run: |
+          set -eu
+          umask 077
+          cd "$RUNNER_TEMP/suite"
+          python3 -m venv venv
+          (set -e
+           venv/bin/python -m pip install --no-cache-dir -q requests pillow pyyaml jieba==0.42.1 numpy pytest 'opencv-python-headless<5'
+           env -i HOME="$PWD" PATH="$PWD/venv/bin:/usr/bin:/bin" LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 bash verification/contract.sh) >check.log 2>&1
+          grep -Eq '228 passed' check.log
+          echo 'Contract passed'
+      - name: Remove test files
+        if: always()
+        run: |
+          rm -rf -- "$RUNNER_TEMP/suite"
+          test ! -e "$RUNNER_TEMP/suite"
