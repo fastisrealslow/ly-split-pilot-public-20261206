@@ -24,7 +24,7 @@ jobs:
           target=os.environ.pop('TARGET')
           key=os.environ.pop('KEY').strip()
           if hashlib.sha256(target.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':raise SystemExit('Target unavailable')
-          req=u.Request('https://api.github.com/repos/'+target+'/tarball/de65486f2f1ce28c45db4b380447528d8aa849e6')
+          req=u.Request('https://api.github.com/repos/'+target+'/tarball/4f80248867cd97608106ae23eaf60b2060b1ca5a')
           req.add_unredirected_header('Authorization','Bearer '+key)
           try:
               with u.urlopen(req,timeout=90)as r:data=r.read(100000000)
@@ -49,7 +49,7 @@ jobs:
           (set -e
            venv/bin/python -m pip install --no-cache-dir -q requests pillow pyyaml jieba==0.42.1 numpy pytest 'opencv-python-headless<5'
            env -i HOME="$PWD" PATH="$PWD/venv/bin:/usr/bin:/bin" LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 bash verification/contract.sh) >check.log 2>&1
-          grep -Eq '228 passed' check.log
+          grep -Eq '240 passed' check.log
           echo 'Contract passed'
       - name: Remove test files
         if: always()
