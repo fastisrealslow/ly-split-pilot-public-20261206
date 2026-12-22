@@ -187,6 +187,73 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def embedded_captions(source, start, length, words):
+    """Use two distinct timed OCR matches. Never crop out the source labels."""
+    import shutil
+    from difflib import SequenceMatcher
+
+    if not shutil.which("tesseract"):
+        return 0
+
+    def clean(text):
+        return "".join(c for c in text if c.isalnum())
+
+    seen = set()
+    for n in range(9):
+        t = length * (n + 0.5) / 9
+        expected = clean("".join(w for a, b, w in words if b >= t - 2 and a < t + 2))
+        if len(expected) < 4:
+            continue
+        try:
+            image = subprocess.check_output(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-loglevel",
+                    "error",
+                    "-ss",
+                    str(start + t),
+                    "-protocol_whitelist",
+                    "file",
+                    "-f",
+                    "mov",
+                    "-i",
+                    str(source.resolve()),
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    "crop=iw:ih*0.47:0:ih*0.48,scale=1080:-2,format=gray",
+                    "-f",
+                    "image2pipe",
+                    "-vcodec",
+                    "png",
+                    "-",
+                ],
+                timeout=25,
+            )
+            raw = subprocess.check_output(
+                ["tesseract", "stdin", "stdout", "-l", "chi_sim", "--psm", "11"],
+                input=image,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+            ).decode()
+        except (subprocess.SubprocessError, OSError, UnicodeError):
+            continue
+        for line in raw.splitlines():
+            line = clean(line)
+            if len(line) < 4:
+                continue
+            match = SequenceMatcher(None, expected, line, autojunk=False)
+            best = match.find_longest_match()
+            count = sum(m.size for m in match.get_matching_blocks())
+            if best.size >= 3 and count >= 4 and count >= 0.60 * len(line):
+                seen.add(line)
+                break
+        if len(seen) >= 2:
+            break
+    return len(seen)
+
+
 def run(source, dest, start, stop, models, expected=None, *, aligned=None):
     if dest.exists() or dest.is_symlink():
         raise FileExistsError(dest)
@@ -243,6 +310,13 @@ def run(source, dest, start, stop, models, expected=None, *, aligned=None):
             "scale=trunc(iw/2)*2:trunc(ih/2)*2,subtitles=captions.srt:"
             f"force_style='FontName=Noto Sans CJK SC,FontSize={size},Outline=1,MarginV=22'"
         )
+        matches = (
+            embedded_captions(source, start, length, words)
+            if aligned is not None
+            else 0
+        )
+        if matches >= 2:
+            vf = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
         final = root / "clip.mp4"
         subprocess.run(
             args
@@ -291,6 +365,8 @@ def run(source, dest, start, stop, models, expected=None, *, aligned=None):
             interval=[start, end],
             models=MODELS,
             words=len(words),
+            caption_mode="native_and_sidecar" if matches >= 2 else "render_and_sidecar",
+            matching_caption_samples=matches,
             output=checked,
             publishable=False,
             sha256={name: digest(root / name) for name in files},

@@ -32,7 +32,7 @@ jobs:
         run: |
           set -eu
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
+          sudo apt-get install -y -qq ffmpeg fonts-noto-cjk tesseract-ocr tesseract-ocr-chi-sim
           python -m pip install -q --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -q --no-cache-dir qwen-asr==0.0.6 jieba==0.42.1 yt-dlp
           for attempt in 1 2 3; do
@@ -66,6 +66,7 @@ jobs:
               assert all(ch in it for ch in text)
               assert not any(x in text for x in ['我我我','你你你'])
               if '择时' in full: assert '择时' in text
+              print("Caption policy:",r["caption_mode"],r["matching_caption_samples"])
               z.extract('clip.mp4')
               assert not r['publishable'] and r['words']>12
               assert all(hashlib.sha256(z.read(k)).hexdigest()==v for k,v in r['sha256'].items())
@@ -95,7 +96,8 @@ jobs:
           BwG05AS/Y4bHRX3u9spS87o68Br30Yn9gtwpZA==
           -----END CERTIFICATE-----
           KEY
-          ffmpeg -loglevel error -i clip.mp4 -vf 'fps=1/5,scale=270:-2,tile=3x2' -frames:v 1 frames.jpg
+          duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 clip.mp4)
+          ffmpeg -loglevel error -i clip.mp4 -vf "fps=6/$duration,scale=270:-2,tile=3x2"  -frames:v 1 frames.jpg
           zip -0 -q evidence.zip result.zip frames.jpg
           openssl cms -encrypt -aes256 -binary -in evidence.zip -outform DER -out review.cms recipient.pem
           sha256sum review.cms

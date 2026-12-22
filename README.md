@@ -54,3 +54,7 @@ Only an approved URL in a .url file under /opt/media/spool/ready may be claimed.
 A claimed URL is held even after a failure for explicit reconciliation.
 Completed archives stay on the worker. Enable DEDICATED_MEDIA_READY only
 after the consumer is ready and the previous queue stops claiming those jobs.
+
+With Tesseract and chi_sim installed, automatic processing samples the
+source for synchronized Chinese text. Two distinct matching caption lines
+switch the renderer to sidecar-only mode. Review the result before use.
