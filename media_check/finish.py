@@ -100,23 +100,74 @@ def captions(words, duration):
     groups = []
     last = -1
     for a, b, token in words:
-        if not (0 <= a <= b <= duration + 0.1 and a >= last) or re.search(
-            r"[{}\\\r\n<>]", token
+        if (
+            not token.strip()
+            or not (0 <= a <= b <= duration + 0.1 and a >= last)
+            or re.search(r"[{}\\\r\n<>]", token)
         ):
             raise ValueError("Invalid word timing or markup")
         last = a
-        if (
-            not groups
-            or groups[-1][2].endswith(("。", "？", "！", "；"))
-            or (groups[-1][2].endswith(("，", "、", "：")) and len(groups[-1][2]) >= 7)
-            or len(groups[-1][2]) + len(token) > 15
-            or a - groups[-1][1] > 0.55
-            or b - groups[-1][0] > 4
-        ):
-            groups.append([a, b, token])
-        else:
-            groups[-1][1] = max(b, groups[-1][1])
-            groups[-1][2] += token
+
+    # Pick boundaries over a whole phrase, including the final short tail.
+    # Only aligned tokens can start a caption. Never change the recognized text.
+    import jieba
+
+    text = "".join(w[2] for w in words)
+    boundaries = set()
+    position = 0
+    for word in jieba.cut(text, HMM=False):
+        position += len(word)
+        boundaries.add(position)
+    offsets = [0]
+    for _, _, token in words:
+        offsets.append(offsets[-1] + len(token))
+    n = len(words)
+    cost = [float("inf")] * n + [0.0]
+    edges = {}
+    for i in reversed(range(n)):
+        first = words[i][0]
+        end = first
+        for j in range(i, n):
+            a, b, token = words[j]
+            if j > i and (
+                a - end > 0.55 or words[j - 1][2].endswith(("。", "？", "！", "；"))
+            ):
+                break
+            end = max(end, b)
+            size = offsets[j + 1] - offsets[i]
+            if size > 15 or end - first > 4:
+                break
+            next_start = words[j + 1][0] if j + 1 < n else duration
+            if next_start - first < 0.04:
+                continue
+            phrase = text[offsets[i] : offsets[j + 1]]
+            pause = next_start - end
+            score = (
+                10
+                + (0.14 * (size - 10) ** 2)
+                + max(0, 0.75 - (next_start - first)) * 18
+            )
+            if (
+                j + 1 < n
+                and not phrase.endswith(tuple("，。！？；：、"))
+                and pause < 0.4
+            ):
+                score += 8
+                if offsets[j + 1] not in boundaries:
+                    score += 18
+                if phrase.endswith(
+                    ("一", "这", "是", "的", "很", "把", "比", "第", "不")
+                ):
+                    score += 5
+            if score + cost[j + 1] < cost[i]:
+                cost[i] = score + cost[j + 1]
+                edges[i] = (j + 1, first, end, phrase)
+    i = 0
+    while i < n:
+        if i not in edges:
+            raise ValueError("No valid captions")
+        i, a, b, phrase = edges[i]
+        groups.append((a, b, phrase))
     out = []
     for i, (a, b, text) in enumerate(groups):
         finish = min(

@@ -18,6 +18,10 @@ jobs:
           persist-credentials: false
           sparse-checkout: media_check
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python3 -m pip install jieba==0.42.1
       - run: python3 -m unittest discover -s media_check
       - name: Check public package contents
         run: |
@@ -145,7 +149,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
           python -m pip install -q --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install -q --no-cache-dir qwen-asr==0.0.6
+          python -m pip install -q --no-cache-dir qwen-asr==0.0.6 jieba==0.42.1
       - name: Prepare versioned model dependencies
         run: |
           for attempt in 1 2 3; do

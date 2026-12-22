@@ -29,3 +29,12 @@ class FinishTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 run(Path("missing"), path, 0, 1, Path(d))
             self.assertEqual(path.read_bytes(), b"original")
+
+    def test_phrase_boundary(self):
+        text = "一个比较理想的人生阶段是什么样子的？"
+        words = [(i * 0.16, (i + 1) * 0.16, c) for i, c in enumerate(text)]
+        rows = captions(words, 3.2).strip().split("\n\n")
+        lines = [r.splitlines()[2] for r in rows]
+        self.assertEqual("".join(lines), text)
+        self.assertIn("什么样子的？", lines[-1])
+        self.assertLessEqual(max(map(len, lines)), 15)

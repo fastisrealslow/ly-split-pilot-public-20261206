@@ -23,7 +23,7 @@ From the unpacked directory, prepare the CPU models once.
 python3.11 -m venv .venv
 . .venv/bin/activate
 python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-python -m pip install qwen-asr==0.0.6
+python -m pip install qwen-asr==0.0.6 jieba==0.42.1
 python -m media_check.finish --models ./models prepare
 python -m media_check.finish --models ./models clip input.mp4 review.zip --start 7.2 --end 38.1
 ```
