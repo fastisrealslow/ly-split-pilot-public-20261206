@@ -13,3 +13,27 @@ print(report["width"], report["height"])
 
 Run the test suite with `python3 -m unittest discover -s media_check`.
 CI generates synthetic test streams. No private repository access is needed.
+
+## Local Mandarin clip tool
+
+Python 3.11, FFmpeg with libass, FFprobe and Noto Sans CJK SC are required.
+From the unpacked directory, prepare the CPU models once.
+
+```sh
+python3.11 -m venv .venv
+. .venv/bin/activate
+python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+python -m pip install qwen-asr==0.0.6
+python -m media_check.finish --models ./models prepare
+python -m media_check.finish --models ./models clip input.mp4 review.zip --start 7.2 --end 38.1
+```
+
+Use the default PyPI index for torch and torchaudio on macOS.
+The clip command reads only local media. Specify a previously selected
+1–600 second interval in seconds. Optional --sha256 checks the source.
+The command preserves the original framing and adds Chinese subtitles.
+It writes an exclusive ZIP with clip.mp4, captions.srt, transcript.txt
+and checks.json after decoding both tracks and checking duration and hashes.
+A review package has no publishing approval. No account, publishing or inventory integration is included.
+The release contains software only. The CI smoke test uses the public Mandarin
+audio example from [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR), not user material.

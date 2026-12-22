@@ -21,7 +21,7 @@ jobs:
       - run: python3 -m unittest discover -s media_check
       - name: Check public package contents
         run: |
-          test "$(git ls-tree -r --name-only HEAD | sort)" = "$(printf '%s\n' .github/workflows/access-check.yml .github/workflows/media-check.yml README.md media_check/probe.py media_check/test_probe.py | sort)"
+          test "$(git ls-tree -r --name-only HEAD | sort)" = "$(printf '%s\n' .github/workflows/access-check.yml .github/workflows/media-check.yml README.md media_check/finish.py media_check/probe.py media_check/test_finish.py media_check/test_probe.py | sort)"
       - run: sha256sum media_check/probe.py
   cpu-package:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -120,3 +120,74 @@ jobs:
         with:
           path: ~/.ollama/models
           key: linux-cpu-qwen35-9b-v1
+  finish-test:
+    needs: test
+    if: github.repository == 'fastisrealslow/ly-split-pilot-public-20261206' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    permissions:
+      contents: read
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DOWNLOAD_TIMEOUT: '120'
+      GRADIO_ANALYTICS_ENABLED: 'False'
+      OMP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install the CPU speech toolkit
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
+          python -m pip install -q --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -q --no-cache-dir qwen-asr==0.0.6
+      - name: Prepare versioned model dependencies
+        run: |
+          for attempt in 1 2 3; do
+            python -m media_check.finish --models "$RUNNER_TEMP/models" prepare && exit 0
+          done
+          exit 1
+      - name: Exercise speech, alignment, captions, video and ZIP integrity
+        run: |
+          set -eu
+          curl -fsSL --retry 3 --max-time 60 -o example.wav https://qianwen-res.oss-cn-beijing.aliyuncs.com/Qwen3-ASR-Repo/asr_zh.wav
+          echo '46dbc998c9d1d48111267c40741dd3200f2e5bcf4075f8c4c97f4451160dce50  example.wav' | sha256sum -c -
+          ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=25:duration=4.2 -i example.wav -c:v libx264 -c:a aac -shortest sample.mp4
+          python -m media_check.finish --models "$RUNNER_TEMP/models" clip sample.mp4 review.zip --start 0.08 --end 4.12
+          python - <<'PY'
+          import json, zipfile, hashlib
+          with zipfile.ZipFile('review.zip') as z:
+              d=json.loads(z.read('checks.json'))
+              assert sorted(z.namelist())==['captions.srt','checks.json','clip.mp4','transcript.txt']
+              assert all(hashlib.sha256(z.read(n)).hexdigest()==h for n,h in d['sha256'].items())
+              assert d['publishable'] is False and d['words']>=6
+              assert '交易' in z.read('transcript.txt').decode() and b'-->' in z.read('captions.srt')
+              assert abs(d['output']['video']-4.04)<.1
+          PY
+      - name: Remove temporary inputs and outputs
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/models" example.wav sample.mp4 review.zip
+  release-tool:
+    needs: [finish-test, model-integration]
+    if: github.repository == 'fastisrealslow/ly-split-pilot-public-20261206' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Release only reviewed software files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git archive --format=zip -o media-cli.zip HEAD README.md media_check/finish.py media_check/probe.py
+          sha256sum media-cli.zip > media-cli.sha256
+          gh release create "media-cli-$GITHUB_RUN_ID" media-cli.zip media-cli.sha256 --target "$GITHUB_SHA" --title 'Local Mandarin media CLI' --notes 'CPU transcription, word alignment, local subtitle rendering and file verification. No media or model weights included.' --latest=false
