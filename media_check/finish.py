@@ -187,7 +187,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def run(source, dest, start, stop, models, expected=None):
+def run(source, dest, start, stop, models, expected=None, *, aligned=None):
     if dest.exists() or dest.is_symlink():
         raise FileExistsError(dest)
     src = check(source, expected, timeout=3600)
@@ -218,13 +218,24 @@ def run(source, dest, start, stop, models, expected=None):
             "-t",
             str(length),
         ]
-        pcm = subprocess.check_output(
-            args + ["-map", "0:a:0", "-ar", "16000", "-ac", "1", "-f", "s16le", "-"],
-            timeout=300,
-        )
-        if abs(len(pcm) / 32000 - length) > 0.12:
-            raise ValueError("Truncated audio")
-        text, words = recognize(pcm, models)
+        if aligned is None:
+            pcm = subprocess.check_output(
+                args
+                + ["-map", "0:a:0", "-ar", "16000", "-ac", "1", "-f", "s16le", "-"],
+                timeout=300,
+            )
+            if abs(len(pcm) / 32000 - length) > 0.12:
+                raise ValueError("Truncated audio")
+            text, words = recognize(pcm, models)
+        else:
+            # The source hash was recomputed by check(). No second ASR pass:
+            # keep the full recording's lexical context and word boundaries.
+            if expected is None or not aligned:
+                raise ValueError("Missing full-source evidence")
+            words = [
+                (round(a - start, 4), round(b - start, 4), w) for a, b, w in aligned
+            ]
+            text = "".join(w for a, b, w in words)
         (root / "captions.srt").write_text(captions(words, length), encoding="utf-8")
         (root / "transcript.txt").write_text(text + "\n", encoding="utf-8")
         size = 20 if src["width"] >= src["height"] else 12

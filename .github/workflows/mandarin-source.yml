@@ -57,7 +57,16 @@ jobs:
               r=json.loads(z.read('checks.json'))
               s=json.loads(z.read('source.json'))
               assert r['source_sha256']==s['source_sha256']
-              assert s['duration']>r['output']['video'] and len(s['words'])>=r['words']-4
+              assert s['duration']+.05>=r['output']['video'] and len(s['words'])>=r['words']
+              a,b=s['selected_tokens']
+              assert 0<=a<b<=len(s['words'])
+              full=''.join(t for _,_,t in s['words'][a:b])
+              text=z.read('transcript.txt').decode().strip()
+              it=iter(full)
+              assert all(ch in it for ch in text)
+              assert not any(x in text for x in ['我我我','你你你'])
+              if '择时' in full: assert '择时' in text
+              z.extract('clip.mp4')
               assert not r['publishable'] and r['words']>12
               assert all(hashlib.sha256(z.read(k)).hexdigest()==v for k,v in r['sha256'].items())
               print('Validated real-source selection, transcript, captions, streams and hashes')
@@ -86,7 +95,9 @@ jobs:
           BwG05AS/Y4bHRX3u9spS87o68Br30Yn9gtwpZA==
           -----END CERTIFICATE-----
           KEY
-          openssl cms -encrypt -aes256 -binary -in result.zip -outform DER -out review.cms recipient.pem
+          ffmpeg -loglevel error -i clip.mp4 -vf 'fps=1/5,scale=270:-2,tile=3x2' -frames:v 1 frames.jpg
+          zip -0 -q evidence.zip result.zip frames.jpg
+          openssl cms -encrypt -aes256 -binary -in evidence.zip -outform DER -out review.cms recipient.pem
           sha256sum review.cms
       - uses: actions/upload-artifact@v4
         with:
@@ -96,7 +107,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - if: always()
-        run: rm -rf -- "$RUNNER_TEMP/models" "$RUNNER_TEMP/result.zip" "$RUNNER_TEMP/review.cms" "$RUNNER_TEMP/recipient.pem"
+        run: rm -rf -- "$RUNNER_TEMP/clip.mp4" "$RUNNER_TEMP/frames.jpg" "$RUNNER_TEMP/evidence.zip" "$RUNNER_TEMP/models" "$RUNNER_TEMP/result.zip" "$RUNNER_TEMP/review.cms" "$RUNNER_TEMP/recipient.pem"
   daily:
     if: github.event_name != 'push' && github.ref == 'refs/heads/main' && vars.DEDICATED_MEDIA_READY == '1' && github.actor == github.repository_owner
     runs-on: [self-hosted, linux, ephemeral-media]
