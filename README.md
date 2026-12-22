@@ -37,3 +37,20 @@ and checks.json after decoding both tracks and checking duration and hashes.
 A review package has no publishing approval. No account, publishing or inventory integration is included.
 The release contains software only. The CI smoke test uses the public Mandarin
 audio example from [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR), not user material.
+
+## Automatic interview excerpt
+
+Install yt-dlp for public Bilibili pages. After preparing the speech models,
+run python -m media_check.pipeline --models ./models --output review.zip URL
+with a permitted public interview page. The pipeline reads the whole source,
+chooses a contiguous passage, and saves the timed source transcript plus a
+review clip. Output is for review only. Do not distribute the source archive.
+
+The release acceptance run uses a public interview with no credentials and
+stores only a sealed temporary test archive. No publishing is performed.
+Daily processing is opt-in on a dedicated isolated Linux worker with pinned
+models in /opt/media/models and an access-controlled persistent spool.
+Only an approved URL in a .url file under /opt/media/spool/ready may be claimed.
+A claimed URL is held even after a failure for explicit reconciliation.
+Completed archives stay on the worker. Enable DEDICATED_MEDIA_READY only
+after the consumer is ready and the previous queue stops claiming those jobs.

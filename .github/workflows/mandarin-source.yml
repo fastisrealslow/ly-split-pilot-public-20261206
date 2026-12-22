@@ -1,0 +1,116 @@
+name: Mandarin source pipeline
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/mandarin-source.yml', 'media_check/pipeline.py']
+  schedule:
+    - cron: '33 0,4,8,12 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: media-source-${{ github.event_name == 'push' && 'acceptance' || 'daily' }}
+  cancel-in-progress: false
+jobs:
+  acceptance:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 38
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DOWNLOAD_TIMEOUT: '120'
+      GRADIO_ANALYTICS_ENABLED: 'False'
+      OMP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare CPU libraries and pinned speech models
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
+          python -m pip install -q --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -q --no-cache-dir qwen-asr==0.0.6 jieba==0.42.1 yt-dlp
+          for attempt in 1 2 3; do
+            python -m media_check.finish --models "$RUNNER_TEMP/models" prepare && exit 0
+          done
+          exit 1
+      - name: Exercise network acquisition and full transcript selection on a real interview
+        run: |
+          set -eu
+          umask 077
+          python -u -m media_check.pipeline --models "$RUNNER_TEMP/models" --output "$RUNNER_TEMP/result.zip" \
+            https://www.yicai.com/video/102599301.html \
+            https://www.bilibili.com/video/BV1rrE162Ej1/ \
+            https://www.yicai.com/video/102567449.html
+      - name: Verify excerpt is traceable to one complete source and seal the test output
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          python - <<'PY'
+          import zipfile,json,hashlib
+          with zipfile.ZipFile('result.zip') as z:
+              r=json.loads(z.read('checks.json'))
+              s=json.loads(z.read('source.json'))
+              assert r['source_sha256']==s['source_sha256']
+              assert s['duration']>r['output']['video'] and len(s['words'])>=r['words']-4
+              assert not r['publishable'] and r['words']>12
+              assert all(hashlib.sha256(z.read(k)).hexdigest()==v for k,v in r['sha256'].items())
+              print('Validated real-source selection, transcript, captions, streams and hashes')
+          PY
+          cat > recipient.pem <<'KEY'
+          -----BEGIN CERTIFICATE-----
+          MIIDqDCCAhACCQDo/y+rruqiLzANBgkqhkiG9w0BAQsFADAWMRQwEgYDVQQDDAty
+          ZXZpZXctb25seTAeFw0yNjEyMjIxMzQ1MTlaFw0yNjEyMjcxMzQ1MTlaMBYxFDAS
+          BgNVBAMMC3Jldmlldy1vbmx5MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKC
+          AYEAwl1V1vTE3rYQbU7cJnhttxZpx8gbGjuSyPtXo0CQzWiHoMzZpLD8ai7Q+TyV
+          kwzeZuSVp8m7+MX+4sGI3FIxLDLf5KVYGWmlz4gB2tkdBHHTGz7v7KBqGGZlV+bi
+          WDNLgTjBg+2yiShfuNksnSxTeoBnDu10LbihpG6VP8tljrh9DUWeQDMNUHtyuPU1
+          ubHE/Yon7o1vwvpcVoGJlSiMuFt5iLy58jRu7db0UMlPCCojgSmi8skPUK5ty5bk
+          8tj3pA6De+FcZuXUsCBWwdW5vsWQoTcPmnM7cVAxrywOdXiFDA/O0xuib61d9XzT
+          lSGKn6DuCdRt+zTFZrV+Iuv54jUTIoZWHf2wSgGbpjKsdTw9cnqkWvUQesBBQdGj
+          nKaaKFCo/lMiR311hhRPdLNQFp8j8nN60GbZNyc7SezUn45l+oPFwLLYYimFaAQX
+          M0gHwx4Y3dIIJzDVdUWDKOR+qDstTRPa8RT69iegIImyQyC26im0AQwr4BdIv7bQ
+          Ww1NAgMBAAEwDQYJKoZIhvcNAQELBQADggGBAFPzi7vbITM5QShlFUHlHYrZ/iXZ
+          lDlJrLuxFf0A82y5Z8YYRPxN8L1GJQ++bK4Un6XST16ZvMR5YUNDXG8tRTc8PtQO
+          7IfTiWXnzrMr45tf6LxjiUsTagEg6bljfN5ELO4H3bkB/Ojo5eLTG+7hWzmbLlZD
+          PoKOTgVh8CGUPDw0xal2oPXFosRgZQm5VNKLfBvIGhFeWUfLl/lZJvwvH07o0/Uq
+          8LgYFj1Xe3Pnsl1GsfWML5kPbRiF1x3+NSwrH5Lg/9bD31cGUHf55Zesb5yYIW4V
+          14PfbukPQeXpo9k+mS5zf2puduwURe2WqdVWUZp5O93BGiHfHV4CBzqzxTXPRvvQ
+          VhyvB0Xfsp/Hb297UXWbxmdGl6A7ZhuOel4lmgsqGo5dXYa2aZr2/B8Cffg2dtQL
+          +N5GKS0cJ4IsRyQAG985NhqTOfvV3r0Dbf4kRQvyyBM99YEqdpAJOYctHxK/pTsl
+          BwG05AS/Y4bHRX3u9spS87o68Br30Yn9gtwpZA==
+          -----END CERTIFICATE-----
+          KEY
+          openssl cms -encrypt -aes256 -binary -in result.zip -outform DER -out review.cms recipient.pem
+          sha256sum review.cms
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-acceptance-${{ github.run_id }}
+          path: ${{ runner.temp }}/review.cms
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 2
+      - if: always()
+        run: rm -rf -- "$RUNNER_TEMP/models" "$RUNNER_TEMP/result.zip" "$RUNNER_TEMP/review.cms" "$RUNNER_TEMP/recipient.pem"
+  daily:
+    if: github.event_name != 'push' && github.ref == 'refs/heads/main' && vars.DEDICATED_MEDIA_READY == '1' && github.actor == github.repository_owner
+    runs-on: [self-hosted, linux, ephemeral-media]
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Claim one approved item and render on an isolated worker
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -eu
+          umask 077
+          python -c 'from pathlib import Path; from media_check.pipeline import daily; daily(Path("/opt/media/spool"),Path("/opt/media/models"))'
