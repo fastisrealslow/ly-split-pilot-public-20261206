@@ -88,6 +88,9 @@ jobs:
         with:
           path: ~/.ollama/models
           key: linux-cpu-qwen35-9b-v1
+      - name: Check warm cache without pulling
+        if: steps.weights.outputs.cache-hit == 'true'
+        run: test -s "$HOME/.ollama/models/manifests/registry.ollama.ai/library/qwen3.5/9b"
       - name: Exercise local inference and validate cached blobs
         run: |
           set -eu
@@ -95,7 +98,12 @@ jobs:
           ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
           trap 'kill $! || true' EXIT
           curl -fsS --retry 12 --retry-connrefused --retry-delay 2 http://localhost:11434/api/version
-          ollama show qwen3.5:9b >/dev/null 2>&1 || ollama pull qwen3.5:9b > "$RUNNER_TEMP/download.log" 2>&1
+          if [ "${{ steps.weights.outputs.cache-hit }}" = true ]; then
+            ollama show qwen3.5:9b >/dev/null
+            echo "Using cached model offline"
+          else
+            ollama pull qwen3.5:9b > "$RUNNER_TEMP/download.log" 2>&1
+          fi
           python3 - <<'PY'
           import json,hashlib,pathlib
           root=pathlib.Path.home()/'.ollama/models'
