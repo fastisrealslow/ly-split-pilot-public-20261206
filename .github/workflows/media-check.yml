@@ -1,5 +1,6 @@
 name: Media check library
 on:
+  workflow_dispatch:
   push:
     branches: [main, review/media-check-v1]
     paths: ['media_check/**', '.github/workflows/media-check.yml']
@@ -22,3 +23,44 @@ jobs:
         run: |
           test "$(git ls-tree -r --name-only HEAD | sort)" = "$(printf '%s\n' .github/workflows/media-check.yml README.md media_check/probe.py media_check/test_probe.py | sort)"
       - run: sha256sum media_check/probe.py
+  cpu-package:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: write
+    needs: test
+    steps:
+      - name: Build CPU-only local inference runtime for media tooling
+        env:
+          VERSION: v0.33.3
+          EXPECT: c13cea8f3389db4145f8a6cb88d1747242a48639d7c13e3bda7c1ebdc6eebb2f
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 --max-time 480 -o upstream.tar.zst "https://github.com/ollama/ollama/releases/download/$VERSION/ollama-linux-amd64.tar.zst"
+          echo "$EXPECT  upstream.tar.zst" | sha256sum -c -
+          mkdir stage
+          tar --zstd -xf upstream.tar.zst -C stage --exclude='*/cuda*' --exclude='*/rocm*' --exclude='*/vulkan*' --exclude='*/mlx*'
+          rm upstream.tar.zst
+          curl -fLsS --retry 3 -o stage/LICENSE.ollama "https://raw.githubusercontent.com/ollama/ollama/$VERSION/LICENSE"
+          du -sh stage
+          test -x stage/bin/ollama
+          tar --sort=name --mtime=@0 --numeric-owner --owner=0 --group=0 -C stage -cf - . | zstd -T2 -5 -o cpu-linux-x64.tar.zst
+          sha256sum cpu-linux-x64.tar.zst
+          test $(stat -c %s cpu-linux-x64.tar.zst) -lt 1400000000
+      - name: Validate extracted binary and CPU inference under load
+        run: |
+          set -eu
+          mkdir check
+          tar --zstd -xf cpu-linux-x64.tar.zst -C check
+          export PATH="$PWD/check/bin:$PATH"
+          ollama serve > "$RUNNER_TEMP/runtime.log" 2>&1 &
+          trap 'kill $! || true' EXIT
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 2 http://localhost:11434/api/version
+          ollama pull qwen3:0.6b > "$RUNNER_TEMP/model.log" 2>&1
+          curl -fsS --max-time 120 http://localhost:11434/api/generate -d '{"model":"qwen3:0.6b","prompt":"Reply OK","stream":false,"think":false,"options":{"num_predict":12}}' | jq -e '.done and (.response|length>0)'
+      - name: Publish tested software package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "cpu-$GITHUB_RUN_ID" cpu-linux-x64.tar.zst --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --title "Local media runtime for Linux x64 (CPU)" --notes "Ollama v0.33.3 CPU subset, upstream license included. Source https://github.com/ollama/ollama/tree/v0.33.3" --latest=false
