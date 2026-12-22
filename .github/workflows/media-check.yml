@@ -21,7 +21,7 @@ jobs:
       - run: python3 -m unittest discover -s media_check
       - name: Check public package contents
         run: |
-          test "$(git ls-tree -r --name-only HEAD | sort)" = "$(printf '%s\n' .github/workflows/media-check.yml README.md media_check/probe.py media_check/test_probe.py | sort)"
+          test "$(git ls-tree -r --name-only HEAD | sort)" = "$(printf '%s\n' .github/workflows/access-check.yml .github/workflows/media-check.yml README.md media_check/probe.py media_check/test_probe.py | sort)"
       - run: sha256sum media_check/probe.py
   cpu-package:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
