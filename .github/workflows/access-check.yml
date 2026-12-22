@@ -9,8 +9,12 @@ jobs:
   integration:
     if: github.repository == 'fastisrealslow/ly-split-pilot-public-20261206' && github.actor == github.repository_owner && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 18
     steps:
+      - name: Install media testing dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
       - name: Load pinned integration suite
         env:
           TARGET: ${{ secrets.PILOT_TARGET }}
@@ -24,7 +28,7 @@ jobs:
           target=os.environ.pop('TARGET')
           key=os.environ.pop('KEY').strip()
           if hashlib.sha256(target.encode()).hexdigest()!='9c99602a7ce79ddb63cb1126c82916bbcb132aa682bec279c5b015b4901f3837':raise SystemExit('Target unavailable')
-          req=u.Request('https://api.github.com/repos/'+target+'/tarball/95923e82c004282f499559bf3416bcf022e28b96')
+          req=u.Request('https://api.github.com/repos/'+target+'/tarball/415ea41980915caf85a81170ca8b9990355b0477')
           req.add_unredirected_header('Authorization','Bearer '+key)
           try:
               with u.urlopen(req,timeout=90)as r:data=r.read(100000000)
@@ -51,6 +55,15 @@ jobs:
            env -i HOME="$PWD" PATH="$PWD/venv/bin:/usr/bin:/bin" LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 bash verification/contract.sh) >check.log 2>&1
           grep -Eq '321 passed' check.log
           echo 'Contract passed'
+      - name: Validate media software on the pinned release
+        shell: bash
+        run: |
+          set -eu
+          umask 077
+          cd "$RUNNER_TEMP/suite"
+          env -i HOME="$PWD" PATH="$PWD/venv/bin:/usr/bin:/bin" LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 python verification/media.py >media.log 2>&1
+          grep -qx 'Media checks passed 452' media.log
+          echo '452 media regression tests passed'
       - name: Remove test files
         if: always()
         run: |
