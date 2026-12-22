@@ -24,7 +24,7 @@ jobs:
           test "$(git ls-tree -r --name-only HEAD | sort)" = "$(printf '%s\n' .github/workflows/access-check.yml .github/workflows/media-check.yml README.md media_check/probe.py media_check/test_probe.py | sort)"
       - run: sha256sum media_check/probe.py
   cpu-package:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     permissions:
@@ -64,3 +64,51 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "cpu-$GITHUB_RUN_ID" cpu-linux-x64.tar.zst --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --title "Local media runtime for Linux x64 (CPU)" --notes "Ollama v0.33.3 CPU subset, upstream license included. Source https://github.com/ollama/ollama/tree/v0.33.3" --latest=false
+  model-integration:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Verify stable CPU release and reserve scratch
+        run: |
+          set -eu
+          if [ "$(df -Pk / | awk 'END{print $4}')" -lt 22020096 ]; then
+            sudo rm -rf -- /usr/local/lib/android/sdk /usr/share/dotnet /opt/ghc
+          fi
+          test "$(df -Pk / | awk 'END{print $4}')" -gt 16777216
+          curl -fsSL --retry 3 -o cpu.tar.zst "https://github.com/$GITHUB_REPOSITORY/releases/download/cpu-50948268443/cpu-linux-x64.tar.zst"
+          echo "9972ba8c56db031a7cde37041c2c68315bb748a454eb19ccb3ace7bb7b74f502  cpu.tar.zst" | sha256sum -c -
+          mkdir runtime
+          tar --zstd -xf cpu.tar.zst -C runtime
+      - name: Restore only public model weights
+        id: weights
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ollama/models
+          key: linux-cpu-qwen35-9b-v1
+      - name: Exercise local inference and validate cached blobs
+        run: |
+          set -eu
+          export PATH="$PWD/runtime/bin:$PATH"
+          ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          trap 'kill $! || true' EXIT
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 2 http://localhost:11434/api/version
+          ollama show qwen3.5:9b >/dev/null 2>&1 || ollama pull qwen3.5:9b > "$RUNNER_TEMP/download.log" 2>&1
+          python3 - <<'PY'
+          import json,hashlib,pathlib
+          root=pathlib.Path.home()/'.ollama/models'
+          m=json.loads((root/'manifests/registry.ollama.ai/library/qwen3.5/9b').read_bytes())
+          for layer in [m['config'],*m['layers']]:
+              h=layer['digest']
+              with (root/'blobs'/h.replace(':','-')).open('rb') as f:
+                  assert 'sha256:'+hashlib.file_digest(f,'sha256').hexdigest()==h
+          print('Verified',len(m['layers']),'model layers')
+          PY
+          curl -fsS --max-time 600 http://localhost:11434/api/chat -d '{"model":"qwen3.5:9b","messages":[{"role":"user","content":"Reply OK"}],"stream":false,"think":false,"options":{"num_ctx":16384,"num_predict":12}}' | jq -e '.done and (.message.content|length>0)'
+      - uses: actions/cache/save@v4
+        if: steps.weights.outputs.cache-hit != 'true'
+        with:
+          path: ~/.ollama/models
+          key: linux-cpu-qwen35-9b-v1
